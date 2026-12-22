@@ -40,19 +40,18 @@ import org.jackhuang.hmcl.ui.ToolbarListPageSkin;
 import org.jackhuang.hmcl.ui.construct.PageAware;
 import org.jackhuang.hmcl.ui.dsh.install.AppBootWizardProvider;
 import org.jackhuang.hmcl.ui.dsh.install.InstallerListItem;
+import org.jackhuang.hmcl.ui.dsh.install.PluginCard;
 import org.jackhuang.hmcl.ui.wizard.Refreshable;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.jackhuang.hmcl.util.i18n.I18n.i18n;
 import static org.jackhuang.hmcl.util.logging.Logger.LOG;
 
-/**
- * The instance's components page, includes dsh/appboot and custom marketplace plugins
- */
 @NotNullByDefault
 public final class InstanceInstallersPage extends ListPageBase<InstallerListItem> implements Refreshable, PageAware {
 	private DshInstance instance;
@@ -64,14 +63,6 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 
 	private static Image appBootMark() {
 		return (Themes.darkModeProperty().get() ? DshInstanceIcon.DSH_WHITE : DshInstanceIcon.DSH_BLACK).load();
-	}
-
-	private static @Nullable DshPreset marketPreset() {
-		return DshPresetCatalog.builtin()
-		                       .stream()
-		                       .filter(preset -> preset.id().equals("dshmarket"))
-		                       .findFirst()
-		                       .orElse(null);
 	}
 
 	private static Catalog.Plugin catalogueEntry(DshPreset preset) {
@@ -110,7 +101,12 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 			instance = current;
 		}
 
-		List<InstallerListItem> rows = List.of(versionRow(), appBootRow(), marketRow());
+		List<InstallerListItem> rows = new ArrayList<>();
+		rows.add(versionRow());
+		rows.add(appBootRow());
+		for (DshPreset preset : DshPresetCatalog.builtin()) {
+			rows.add(presetRow(preset));
+		}
 		rows.forEach(row -> row.setWideName(true));
 		getItems().setAll(rows);
 	}
@@ -146,22 +142,17 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 		return row;
 	}
 
-	private InstallerListItem marketRow() {
-		DshPreset market = marketPreset();
-		InstallerListItem row = new InstallerListItem(DshInstanceIcon.FABRIC.load(),
-		                                              market == null ? "dsh-market" : i18n(market.name()));
+	private InstallerListItem presetRow(DshPreset preset) {
+		InstallerListItem row = new InstallerListItem(PluginCard.presetIcon(preset), i18n(preset.name()));
 
-		String installed = market == null ? null : installedVersion(market);
+		String installed = installedVersion(preset);
 		row.statusProperty().set(installed == null ? i18n("install.installer.not_installed") : installed);
 
-		if (market != null) {
-			Runnable versions = () -> Controllers.navigate(new PluginDetailPage(catalogueEntry(market), instance));
-			row.setOnActivate(versions);
-			row.setOnChange(installed == null ? null : () -> confirmReinstallMarket(market),
-			                i18n("dsh.install.market.reinstall.hint"));
-			row.setOnRemove(installed == null ? null : () -> confirmRemoveMarket(market),
-			                i18n("dsh.instance.plugins.remove"));
-		}
+		row.setOnActivate(() -> Controllers.navigate(new PluginDetailPage(catalogueEntry(preset), instance)));
+		row.setOnChange(installed == null ? null : () -> confirmReinstallPreset(preset),
+		                i18n("dsh.install.plugin.reinstall.hint"));
+		row.setOnRemove(installed == null ? null : () -> confirmRemovePreset(preset),
+		                i18n("dsh.instance.plugins.remove"));
 		return row;
 	}
 
@@ -207,13 +198,14 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 				null);
 	}
 
-	private void confirmReinstallMarket(DshPreset market) {
+	private void confirmReinstallPreset(DshPreset preset) {
+		String spec = preset.pinnedToHarness() ? preset.spec() + "@" + instance.version() : preset.spec();
 		Controllers.confirm(
-				i18n("dsh.install.market.reinstall.confirm", i18n(market.name()), installedVersion(market)),
+				i18n("dsh.install.plugin.reinstall.confirm", i18n(preset.name()), installedVersion(preset)),
 				i18n("dsh.install.reinstall"),
 				() -> PluginInstalls.run(instance,
 				                         progress -> DshPluginInstaller.installSpecs(instance,
-				                                                                     List.of(market.spec()),
+				                                                                     List.of(spec),
 				                                                                     progress),
 				                         this::refresh),
 				null);
@@ -229,12 +221,12 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 				null);
 	}
 
-	private void confirmRemoveMarket(DshPreset market) {
+	private void confirmRemovePreset(DshPreset preset) {
 		Controllers.confirm(
-				i18n("dsh.instance.plugins.remove.confirm", market.spec()),
+				i18n("dsh.instance.plugins.remove.confirm", preset.spec()),
 				i18n("dsh.instance.plugins.remove"),
 				() -> ProgressDialog.run(i18n("dsh.instance.plugins.remove"),
-				                         progress -> DshPluginInstaller.remove(instance, market.spec(), progress),
+				                         progress -> DshPluginInstaller.remove(instance, preset.spec(), progress),
 				                         this::refresh),
 				null);
 	}

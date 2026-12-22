@@ -131,7 +131,7 @@ public final class PluginCard extends Control {
 	///
 	/// @param preset the entry
 	/// @return the icon node
-	static Node presetIcon(DshPreset preset) {
+	public static Node presetIcon(DshPreset preset) {
 		if (preset.id().equals("dshmarket")) {
 			ImageContainer picture = new ImageContainer(32);
 			picture.setImage(DshInstanceIcon.FABRIC.load());
