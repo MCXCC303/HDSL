@@ -19,43 +19,33 @@ package com.mcxcc303.hdsl.harness;
 
 import org.jetbrains.annotations.NotNullByDefault;
 
-/// One entry in the quick-install catalogue.
-///
-/// Upstream ships no plugin store, no categories and no icons: plug-in
-/// discovery is plain npm, and the only metadata a bundle carries is its own
-/// `package.json`. The catalogue is therefore HDSL's own curated data set,
-/// the counterpart of the Forge/Fabric/NeoForge buttons in HMCL's installer
-/// list.
-///
-/// @param id           a stable identifier
-/// @param name         the display name shown in the wizard
-/// @param spec         the package spec handed to `dsh plugin add`
-/// @param description  a one-line explanation
-/// @param recommended  whether the entry is preselected
-/// @param requiresPnpm whether installing needs `pnpm` on `PATH`
+/**
+ * One entry in the quick-install catalogue.
+ *
+ * @param id              a stable identifier
+ * @param name            the i18n key of the display name shown in the wizard
+ * @param spec            the package spec handed to `dsh plugin add`
+ * @param description     the i18n key of a one-line explanation
+ * @param recommended     whether the entry is preselected
+ * @param requiresPnpm    whether installing needs `pnpm` on `PATH`
+ * @param pinnedToHarness whether the installed version must equal the DeepSeek Harness version
+ */
 @NotNullByDefault
 public record DshPreset(String id, String name, String spec, String description, boolean recommended,
-                        boolean requiresPnpm) {
+                        boolean requiresPnpm, boolean pinnedToHarness) {
 
-	/// Creates a recommended preset that needs `pnpm`.
-	///
-	/// @param id          the identifier
-	/// @param name        the display name
-	/// @param spec        the package spec
-	/// @param description the one-line explanation
-	/// @return the preset
+	// Creates a recommended preset that needs `pnpm`.
 	public static DshPreset recommended(String id, String name, String spec, String description) {
-		return new DshPreset(id, name, spec, description, true, true);
+		return new DshPreset(id, name, spec, description, true, true, false);
 	}
 
-	/// Creates an optional preset that needs `pnpm`.
-	///
-	/// @param id          the identifier
-	/// @param name        the display name
-	/// @param spec        the package spec
-	/// @param description the one-line explanation
-	/// @return the preset
+	// Creates an optional preset that needs `pnpm`.
 	public static DshPreset optional(String id, String name, String spec, String description) {
-		return new DshPreset(id, name, spec, description, false, true);
+		return new DshPreset(id, name, spec, description, false, true, false);
+	}
+
+	// Creates an optional preset whose installed version must equal the DeepSeek Harness version.
+	public static DshPreset optionalPinnedToHarness(String id, String name, String spec, String description) {
+		return new DshPreset(id, name, spec, description, false, true, true);
 	}
 }

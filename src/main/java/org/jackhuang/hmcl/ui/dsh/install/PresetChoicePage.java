@@ -20,9 +20,14 @@ package org.jackhuang.hmcl.ui.dsh.install;
 import com.mcxcc303.hdsl.harness.DshPackageRegistry;
 import com.mcxcc303.hdsl.harness.DshPreset;
 import javafx.geometry.Insets;
-import javafx.scene.control.Label;
+import javafx.scene.Node;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import org.jackhuang.hmcl.ui.Controllers;
+import org.jackhuang.hmcl.ui.construct.MessageDialogPane.MessageType;
+import org.jackhuang.hmcl.ui.construct.TwoLineListItem;
 import org.jackhuang.hmcl.ui.dsh.PluginVersionList;
 import org.jackhuang.hmcl.ui.wizard.WizardController;
 import org.jackhuang.hmcl.ui.wizard.WizardPage;
@@ -31,39 +36,24 @@ import org.jetbrains.annotations.NotNullByDefault;
 
 import static org.jackhuang.hmcl.util.i18n.I18n.i18n;
 
-/**
- * The page opened by clicking a plugin card.
- *
- * <p>Nothing is downloaded here: the wizard records the chosen version, and the download happens when the create page is finished.
- */
 @NotNullByDefault
 public final class PresetChoicePage extends VBox implements WizardPage {
-	// The wizard controller used to return
 	private final WizardController controller;
-
-	// The catalogue entry being configured
 	private final DshPreset preset;
 
-	// Creates the page.
 	public PresetChoicePage(WizardController controller, DshPreset preset) {
 		this.controller = controller;
 		this.preset = preset;
 
-		setPadding(new Insets(16));
-		setSpacing(10);
-
-		Label title = new Label(preset.name());
-		title.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
-
-		Label description = new Label(preset.description());
-		description.setWrapText(true);
+		setPadding(new Insets(10));
 
 		PluginVersionList versions = new PluginVersionList(DshPackageRegistry.packageNameOf(preset.spec()),
 		                                                   null,
 		                                                   null,
 		                                                   this::choose,
 		                                                   this::choose);
-		getChildren().addAll(title, description, versions);
+		getChildren().addAll(buildHeader(), versions);
+		VBox.setMargin(versions, new Insets(10, 0, 0, 0));
 		VBox.setVgrow(versions, Priority.ALWAYS);
 
 		// Judged against the harness the previous page chose, which is not installed yet.
@@ -74,8 +64,42 @@ public final class PresetChoicePage extends VBox implements WizardPage {
 		                 chosen == null || chosen.isBlank() ? null : chosen);
 	}
 
-	// Records the choice and returns to the quick-install page.
+	// The header mirrors the card PluginDetailPage shows for a plugin.
+	private Node buildHeader() {
+		BorderPane card = new BorderPane();
+		card.getStyleClass().add("card");
+		card.setPadding(new Insets(10));
+
+		Node icon = PluginCard.presetIcon(preset);
+		icon.setMouseTransparent(true);
+		icon.getStyleClass().add("installer-item-image");
+		StackPane iconBox = new StackPane(icon);
+		iconBox.setPadding(new Insets(0, 10, 0, 0));
+		card.setLeft(iconBox);
+
+		TwoLineListItem content = new TwoLineListItem();
+		content.setTitle(i18n(preset.name()));
+		content.setSubtitle(i18n(preset.description()));
+		card.setCenter(content);
+
+		return card;
+	}
+
 	private void choose(String version) {
+		String harnessVersion = controller.getSettings().get(DshInstallWizardProvider.VERSION);
+		if (preset.pinnedToHarness() && harnessVersion != null && !harnessVersion.isBlank()
+				&& !version.equals(harnessVersion)) {
+			Controllers.confirm(i18n("dsh.install.plugin.departure.hint", version, harnessVersion),
+			                   i18n("dsh.install.plugin.departure"),
+			                   MessageType.WARNING,
+			                   () -> storeChoice(version),
+			                   null);
+			return;
+		}
+		storeChoice(version);
+	}
+
+	private void storeChoice(String version) {
 		DshInstallWizardProvider.presetChoices(controller.getSettings()).put(preset.id(), version);
 		controller.onPrev(false);
 	}

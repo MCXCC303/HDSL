@@ -75,11 +75,18 @@ public final class DshInstallWizardProvider implements WizardProvider {
 		return choices;
 	}
 
-	public static List<String> specsOf(Map<String, String> choices) {
+	public static List<String> specsOf(Map<String, String> choices, @Nullable String harnessVersion) {
 		List<String> specs = new ArrayList<>();
 		for (DshPreset preset : DshPresetCatalog.builtin()) {
 			String version = choices.get(preset.id());
 			if (version == null) continue;
+
+			if (preset.pinnedToHarness() && version.isEmpty()) {
+				if (harnessVersion == null || harnessVersion.isBlank()) {
+					throw new IllegalStateException("Pinned preset " + preset.id() + " needs the harness version");
+				}
+				version = harnessVersion;
+			}
 			specs.add(version.isEmpty() ? preset.spec() : preset.spec() + "@" + version);
 		}
 		return specs;
@@ -164,7 +171,7 @@ public final class DshInstallWizardProvider implements WizardProvider {
 			hints.add(new Task.StagesHint("dsh.install.stage.instance"));
 			hints.add(new Task.StagesHint("dsh.install.stage.runtime"));
 
-			List<String> specs = specsOf(settings.getOrDefault(PRESET_CHOICES, Map.of()));
+			List<String> specs = specsOf(settings.getOrDefault(PRESET_CHOICES, Map.of()), version());
 			Task<Void> last = runtime;
 			for (String spec : specs) {
 				last = new DshStageTask("dsh.install.stage.plugins",

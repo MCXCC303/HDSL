@@ -108,7 +108,7 @@ public final class PluginCommands {
 		}
 		String spec = invocation.option("spec");
 		out.println("Installing " + spec + " into " + instance.id() + " ...");
-		DshPluginInstaller.install(instance, List.of(new DshPreset(spec, spec, spec, "", false, true)), out::println);
+		DshPluginInstaller.install(instance, List.of(new DshPreset(spec, spec, spec, "", false, true, false)), out::println);
 		out.println("Installed " + spec);
 		for (String bundle : DshPluginInstaller.readBundles(instance.homeDirectory(), instance.profile())) {
 			out.println("  bundle: " + bundle);
