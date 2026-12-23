@@ -40,81 +40,47 @@ import org.jackhuang.hmcl.ui.ToolbarListPageSkin;
 import org.jackhuang.hmcl.ui.construct.PageAware;
 import org.jackhuang.hmcl.ui.dsh.install.AppBootWizardProvider;
 import org.jackhuang.hmcl.ui.dsh.install.InstallerListItem;
+import org.jackhuang.hmcl.ui.dsh.install.PluginCard;
 import org.jackhuang.hmcl.ui.wizard.Refreshable;
 import org.jetbrains.annotations.NotNullByDefault;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.jackhuang.hmcl.util.i18n.I18n.i18n;
 import static org.jackhuang.hmcl.util.logging.Logger.LOG;
 
-/**
- * The instance's components page, includes dsh/appboot and custom marketplace plugins
- */
 @NotNullByDefault
 public final class InstanceInstallersPage extends ListPageBase<InstallerListItem> implements Refreshable, PageAware {
-	/// The instance whose components are listed.
 	private DshInstance instance;
 
-	/// Creates the page.
-	///
-	/// @param instance the instance whose components are listed
 	public InstanceInstallersPage(DshInstance instance) {
 		this.instance = instance;
 		refresh();
 	}
 
-	/// Returns the boot library's mark for the current theme.
-	///
-	/// @return the mark, white on a dark surface and black on a light one
 	private static Image appBootMark() {
 		return (Themes.darkModeProperty().get() ? DshInstanceIcon.DSH_WHITE : DshInstanceIcon.DSH_BLACK).load();
 	}
 
-	/// Returns the catalogue's marketplace entry.
-	///
-	/// @return the preset, or `null` when the catalogue does not offer one
-	private static @Nullable DshPreset marketPreset() {
-		return DshPresetCatalog.builtin()
-		                       .stream()
-		                       .filter(preset -> preset.id().equals("dshmarket"))
-		                       .findFirst()
-		                       .orElse(null);
-	}
-
-	/// Describes a preset as the catalogue would describe it.
-	///
-	/// A preset is the catalogue's marketplace entry boiled down to what the create
-	/// page chooses between: a name and the package to install. The plugin page
-	/// wants the catalogue's shape, so this builds the part of it that is known —
-	/// and nothing else, because inventing a repository or a download count would
-	/// be describing something that does not exist.
-	///
-	/// @param preset the preset
-	/// @return the catalogue entry
 	private static Catalog.Plugin catalogueEntry(DshPreset preset) {
 		String spec = preset.spec();
 		int at = spec.lastIndexOf('@');
 		String name = at > 0 ? spec.substring(0, at) : spec;
 		String version = at > 0 ? spec.substring(at + 1) : null;
 
-		// The package's own page is the link that always exists for a plugin, and
-		// it is where its versions and its repository are named. The catalogue is
-		// asked first, because a plugin it knows has a page of its own.
 		Catalog.Plugin known = CatalogClient.find(name).orElse(null);
 		if (known != null) {
 			return known;
 		}
-		// The record's fields in order: name, owner, address, category, description,
-		// localised description, package, version, stars, downloads, tarball, source.
-		return new Catalog.Plugin(preset.name(),
+		return new Catalog.Plugin(i18n(preset.name()),
 		                          "",
 		                          "https://www.npmjs.com/package/" + name,
 		                          "market",
-		                          preset.description(),
-		                          preset.description(),
+		                          i18n(preset.description()),
+		                          i18n(preset.description()),
 		                          name,
 		                          version,
 		                          0,
@@ -128,31 +94,23 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 		return new InstallersPageSkin(this);
 	}
 
-	/// Redraws the rows from what is installed now.
-	///
-	/// The rows are read from the instance's own files, so this is what makes the
-	/// page show the result of a change made elsewhere.
 	@Override
 	public void refresh() {
-		// The version row is read from the instance record rather than from its
-		// files, so a version changed on another page is only visible once the
-		// record is read again — which is what coming back to this page means.
 		DshInstance current = InstanceStore.find(instance.id());
 		if (current != null) {
 			instance = current;
 		}
 
-		List<InstallerListItem> rows = List.of(versionRow(), appBootRow(), marketRow());
-		// One column width for all three, so what each row reports starts in the
-		// same place: the runtime's name is longer than the original's column.
+		List<InstallerListItem> rows = new ArrayList<>();
+		rows.add(versionRow());
+		rows.add(appBootRow());
+		for (DshPreset preset : DshPresetCatalog.builtin()) {
+			rows.add(presetRow(preset));
+		}
 		rows.forEach(row -> row.setWideName(true));
 		getItems().setAll(rows);
 	}
 
-	/// Redraws when the page comes back into view.
-	///
-	/// The version chooser and the boot library chooser are pages of their own,
-	/// and what they change is what these rows report.
 	@Override
 	public void onPageShown() {
 		refresh();
@@ -184,29 +142,20 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 		return row;
 	}
 
-	private InstallerListItem marketRow() {
-		DshPreset market = marketPreset();
-		InstallerListItem row = new InstallerListItem(DshInstanceIcon.FABRIC.load(),
-		                                              market == null ? "dsh-market" : market.name());
+	private InstallerListItem presetRow(DshPreset preset) {
+		InstallerListItem row = new InstallerListItem(PluginCard.presetIcon(preset), i18n(preset.name()));
 
-		String installed = market == null ? null : installedVersion(market);
+		String installed = installedVersion(preset);
 		row.statusProperty().set(installed == null ? i18n("install.installer.not_installed") : installed);
 
-		if (market != null) {
-			Runnable versions = () -> Controllers.navigate(new PluginDetailPage(catalogueEntry(market), instance));
-			row.setOnActivate(versions);
-			row.setOnChange(installed == null ? null : () -> confirmReinstallMarket(market),
-			                i18n("dsh.install.market.reinstall.hint"));
-			row.setOnRemove(installed == null ? null : () -> confirmRemoveMarket(market),
-			                i18n("dsh.instance.plugins.remove"));
-		}
+		row.setOnActivate(() -> Controllers.navigate(new PluginDetailPage(catalogueEntry(preset), instance)));
+		row.setOnChange(installed == null ? null : () -> confirmReinstallPreset(preset),
+		                i18n("dsh.install.plugin.reinstall.hint"));
+		row.setOnRemove(installed == null ? null : () -> confirmRemovePreset(preset),
+		                i18n("dsh.instance.plugins.remove"));
 		return row;
 	}
 
-	/// Returns the version of a package the instance's profile declares.
-	///
-	/// @param preset the preset whose package is looked for
-	/// @return the declared version, or `null` when the profile does not hold it
 	private @Nullable String installedVersion(DshPreset preset) {
 		try {
 			Map<String, String> dependencies = DshPluginInstaller.readDependencies(instance.homeDirectory(),
@@ -249,13 +198,14 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 				null);
 	}
 
-	private void confirmReinstallMarket(DshPreset market) {
+	private void confirmReinstallPreset(DshPreset preset) {
+		String spec = preset.pinnedToHarness() ? preset.spec() + "@" + instance.version() : preset.spec();
 		Controllers.confirm(
-				i18n("dsh.install.market.reinstall.confirm", market.name(), installedVersion(market)),
+				i18n("dsh.install.plugin.reinstall.confirm", i18n(preset.name()), installedVersion(preset)),
 				i18n("dsh.install.reinstall"),
 				() -> PluginInstalls.run(instance,
 				                         progress -> DshPluginInstaller.installSpecs(instance,
-				                                                                     List.of(market.spec()),
+				                                                                     List.of(spec),
 				                                                                     progress),
 				                         this::refresh),
 				null);
@@ -271,30 +221,23 @@ public final class InstanceInstallersPage extends ListPageBase<InstallerListItem
 				null);
 	}
 
-	private void confirmRemoveMarket(DshPreset market) {
+	private void confirmRemovePreset(DshPreset preset) {
 		Controllers.confirm(
-				i18n("dsh.instance.plugins.remove.confirm", market.spec()),
+				i18n("dsh.instance.plugins.remove.confirm", preset.spec()),
 				i18n("dsh.instance.plugins.remove"),
 				() -> ProgressDialog.run(i18n("dsh.instance.plugins.remove"),
-				                         progress -> DshPluginInstaller.remove(instance, market.spec(), progress),
+				                         progress -> DshPluginInstaller.remove(instance, preset.spec(), progress),
 				                         this::refresh),
 				null);
 	}
 
-	/// The page's skin: the toolbar every list page has, over this page's rows.
 	private static final class InstallersPageSkin extends ToolbarListPageSkin<InstallerListItem, InstanceInstallersPage> {
-		/// Creates the skin.
-		///
-		/// @param page the page being drawn
 		InstallersPageSkin(InstanceInstallersPage page) {
 			super(page);
 		}
 
 		@Override
 		protected List<Node> initializeToolbar(InstanceInstallersPage page) {
-			// One button, as the original has here: it offers the local-file
-			// install, which this launcher has nothing to do with. What is left
-			// is reading the instance's files again.
 			return List.of(ToolbarListPageSkin.createToolbarButton2(i18n("button.refresh"),
 			                                                        SVG.REFRESH,
 			                                                        page::refresh));
