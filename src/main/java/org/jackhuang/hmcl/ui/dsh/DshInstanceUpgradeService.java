@@ -19,6 +19,8 @@ package org.jackhuang.hmcl.ui.dsh;
 
 import com.mcxcc303.hdsl.core.DshCommand;
 import com.mcxcc303.hdsl.core.DshException;
+import com.mcxcc303.hdsl.harness.DshPreset;
+import com.mcxcc303.hdsl.harness.DshPresetCatalog;
 import com.mcxcc303.hdsl.harness.HarnessInstaller;
 import com.mcxcc303.hdsl.instance.DshInstance;
 import com.mcxcc303.hdsl.instance.DshInstanceManager;
@@ -55,9 +57,20 @@ public final class DshInstanceUpgradeService {
 	                            String title,
 	                            String failureTitle,
 	                            @Nullable Runnable onDone) {
-		List<String> specs;
+		List<String> specs = new ArrayList<>();
+		List<String> pinned;
 		try {
-			specs = specsOf(instance);
+			Map<String, String> dependencies = DshPluginInstaller.readDependencies(instance.homeDirectory(),
+			                                                                       instance.profile());
+			pinned = pinnedSpecsOf(dependencies);
+			for (Map.Entry<String, String> entry : dependencies.entrySet()) {
+				if (pinned.contains(entry.getKey())) {
+					continue;
+				}
+				specs.add(entry.getValue() == null || entry.getValue().isBlank()
+				          ? entry.getKey()
+				          : entry.getKey() + "@" + entry.getValue());
+			}
 		} catch (DshException e) {
 			Controllers.dialog(e.getMessage(), failureTitle, MessageType.ERROR);
 			return;
@@ -69,11 +82,16 @@ public final class DshInstanceUpgradeService {
 				LOG.info("Installing DeepSeek Harness " + version + " for " + instance.id());
 
 				InstanceLocks.withLock(instance, "upgraded", () -> {
+					DshPluginInstaller.removeSpecs(instance, pinned, progress()::accept);
 					HarnessInstaller.install(instance, version, progress()::accept);
 					DshInstanceManager.update(withVersion(instance, version));
 
+					DshInstance upgraded = withVersion(instance, version);
+					for (String spec : pinned) {
+						DshPluginInstaller.installSpecs(upgraded, List.of(spec + "@" + version), progress()::accept);
+					}
 					if (!specs.isEmpty()) {
-						DshPluginInstaller.installSpecs(withVersion(instance, version), specs, progress()::accept);
+						DshPluginInstaller.installSpecs(upgraded, specs, progress()::accept);
 					}
 				});
 
@@ -132,15 +150,16 @@ public final class DshInstanceUpgradeService {
 		return instance.withVersion(version);
 	}
 
-	private static List<String> specsOf(DshInstance instance) throws DshException {
-		Map<String, String> dependencies = DshPluginInstaller.readDependencies(instance.homeDirectory(),
-		                                                                       instance.profile());
-		List<String> specs = new ArrayList<>();
-		for (Map.Entry<String, String> entry : dependencies.entrySet()) {
-			specs.add(entry.getValue() == null || entry.getValue().isBlank()
-			          ? entry.getKey()
-			          : entry.getKey() + "@" + entry.getValue());
+	static List<String> pinnedSpecsOf(Map<String, String> dependencies) {
+		List<String> pinned = new ArrayList<>();
+		for (String spec : dependencies.keySet()) {
+			for (DshPreset preset : DshPresetCatalog.builtin()) {
+				if (preset.pinnedToHarness() && preset.spec().equals(spec)) {
+					pinned.add(spec);
+					break;
+				}
+			}
 		}
-		return specs;
+		return pinned;
 	}
 }
